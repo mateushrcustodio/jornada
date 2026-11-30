@@ -549,6 +549,53 @@
   font-size: 0.8125rem;
 }
 
+/* Comparação do indicador: variação colorida (bom/ruim) + referência. */
+.stat-compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 6px;
+  color: #5b6680;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+.stat-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 7px 2px 5px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stat-compare-good .stat-delta {
+  color: #136c4f;
+  background: rgb(31 157 112 / 14%);
+}
+
+.stat-compare-bad .stat-delta {
+  color: #a8322b;
+  background: rgb(214 69 58 / 13%);
+}
+
+.stat-compare-neutral .stat-delta {
+  color: #3f4a63;
+  background: rgb(71 84 113 / 11%);
+}
+
+.stat-compare-none {
+  color: #7b8294;
+  font-style: italic;
+}
+
+.stat-compare[title] {
+  cursor: help;
+}
+
 .jornada-shell .panel {
   min-width: 0;
   padding: clamp(14px, 2vw, 24px);

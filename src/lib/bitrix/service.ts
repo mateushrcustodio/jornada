@@ -37,6 +37,7 @@ import {
   type Benchmark,
 } from "../autopsy";
 import { DEMO_USERS, demoDataset } from "../demo";
+import { buildComparison, comparisonWindow } from "../comparison";
 import { isDemo } from "./config";
 import {
   getSession,
@@ -672,7 +673,7 @@ export async function getDashboard(filters: Filters, settings: Settings) {
   const now = Date.now();
   if (isDemo()) {
     const data = demoDataset(now);
-    return buildDashboard(
+    const result = buildDashboard(
       data.deals,
       data.history,
       data.catalog,
@@ -681,8 +682,28 @@ export async function getDashboard(filters: Filters, settings: Settings) {
       now,
       true,
     );
+    if (filters.stageStatus !== undefined) return result;
+    const window = comparisonWindow(filters);
+    return {
+      ...result,
+      comparison: buildComparison({
+        filters,
+        settings,
+        window,
+        now,
+        currentRows: data.history,
+        previousRows: data.history,
+        snapshot: { deals: data.deals, history: data.history },
+      }),
+    };
   }
   const session = await getSession();
+  // Comparação só na Visão geral (a aba Etapas manda `stageStatus`). A janela
+  // anterior é lida junto com as outras leituras, e só quando o fluxo pode ser
+  // comparado (filtros de negócio exigiriam ler os negócios do outro período).
+  const window =
+    filters.stageStatus === undefined ? comparisonWindow(filters) : undefined;
+  const readPrevious = window && !hasDealFilters(filters);
   const pipelineFilter =
     filters.pipeline !== undefined
       ? filters.pipeline
@@ -702,11 +723,19 @@ export async function getDashboard(filters: Filters, settings: Settings) {
   }
   Object.assign(activeFilter, dealFilterQuery(filters));
   // As três leituras são independentes e saem juntas.
-  const [catalog, recentResult, activeResult] = await Promise.all([
-    getCatalog(session),
-    readRecentHistory(session, historyFilter),
-    readActiveDeals(session, activeFilter),
-  ]);
+  const [catalog, recentResult, activeResult, previousResult] =
+    await Promise.all([
+      getCatalog(session),
+      readRecentHistory(session, historyFilter),
+      readActiveDeals(session, activeFilter),
+      // A comparação é complementar: se a leitura falhar, o painel segue sem ela.
+      readPrevious
+        ? readRecentHistory(session, {
+            ">=CREATED_TIME": window.from,
+            "<=CREATED_TIME": window.to,
+          }).catch(() => undefined)
+        : undefined,
+    ]);
   const recentRows = recentResult.rows;
   // Alguns portais não aplicam CATEGORY_ID/STAGE_ID de forma consistente no
   // histórico. O período é filtrado no REST e o recorte de pipeline/etapa é
@@ -806,6 +835,23 @@ export async function getDashboard(filters: Filters, settings: Settings) {
   return {
     ...result,
     activeCount: activeTotal,
+    ...(window
+      ? {
+          comparison: buildComparison({
+            filters,
+            settings,
+            window,
+            now: Date.now(),
+            currentRows: recentResult.truncated ? undefined : recentRows,
+            previousRows:
+              previousResult && !previousResult.truncated
+                ? previousResult.rows
+                : undefined,
+            snapshot: { deals, history },
+            partial,
+          }),
+        }
+      : {}),
     partial,
     warning: partial
       ? `${reasons.join(" ")} Selecione um pipeline ou reduza o período para detalhar todos.`

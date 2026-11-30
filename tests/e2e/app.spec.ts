@@ -1264,3 +1264,50 @@ test("Etapas: funil de conversão mostra o destino de cada entrada e explica o f
       .getByRole("button", { name: "Finalizados", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
 });
+
+test("Visão geral compara cada indicador com uma referência", async ({ page }) => {
+  await page.goto("/dashboard");
+  const cards = page.locator(".stat-grid .stat-card");
+  await expect(cards.first().locator(".stat-compare")).toBeVisible();
+  await expect(page.locator(".stat-grid .stat-compare")).toHaveCount(4);
+  // Fluxo contra o período anterior; fotografia contra o início do período.
+  await expect(page.locator(".stat-blue .stat-compare")).toContainText(
+    "vs. 7 dias anteriores",
+  );
+  await expect(page.locator(".stat-mint .stat-compare")).toContainText(
+    "vs. 7 dias atrás",
+  );
+  await expect(page.locator(".stat-coral .stat-detail")).toContainText(
+    "% dos ativos",
+  );
+  // Cada variação tem um tom (bom, ruim ou neutro) e explica a referência.
+  for (const compare of await page.locator(".stat-grid .stat-compare").all()) {
+    await expect(compare).toHaveAttribute("data-tone", /good|bad|neutral/);
+    await expect(compare).toHaveAttribute("title", /.+/);
+  }
+});
+
+test("comparação some com filtro de etapa e diz o motivo", async ({ page }) => {
+  await page.goto("/dashboard");
+  const response = await page.request.post("/api/dashboard", {
+    headers: { origin: "http://localhost:3000" },
+    data: {
+      filters: {
+        from: new Date(Date.now() - 7 * 86400000).toISOString(),
+        to: new Date().toISOString(),
+        stage: "NEW",
+      },
+      settings: {
+        stalledHours: 72,
+        monitoredPipelines: [],
+        ignoredStages: [],
+        defaultPeriod: "7d",
+        indicators: { movements: true, active: true, stalled: true, average: true },
+      },
+    },
+  });
+  const data = await response.json();
+  expect(data.comparison.movements).toBeDefined();
+  expect(data.comparison.active).toBeUndefined();
+  expect(data.comparison.snapshotUnavailable).toMatch(/etapa/);
+});

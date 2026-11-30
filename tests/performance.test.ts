@@ -11,6 +11,7 @@ import type { Session } from "@/lib/bitrix/session";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { buildDashboard, buildJourney, isClosed } from "@/lib/calculations";
 import { buildBenchmark } from "@/lib/autopsy";
+import { flowStats, snapshotStats } from "@/lib/comparison";
 import type { Deal, HistoryEntry } from "@/lib/types";
 
 const { current } = vi.hoisted(() => ({
@@ -387,6 +388,44 @@ describe("painel", () => {
     // O total real de ativos continua exato; só o detalhe do período é parcial.
     expect(data.activeCount).toBe(activeTotal);
     expect(fake.stats.limitErrors).toBe(0);
+  });
+  it("a comparação usa os mesmos números que os dados completos", async () => {
+    const fake = createFakeBitrix({ now: NOW, deals: 400 });
+    vi.stubGlobal("fetch", fake.fetch);
+    const filters = periodOf(7);
+    const data = await service.getDashboard(filters, DEFAULT_SETTINGS);
+    expect(data.partial).toBe(false);
+    const c = data.comparison!;
+    expect(c.label).toBe("vs. 7 dias anteriores");
+    // Início do período reconstruído com o que o painel leu = fotografia
+    // calculada com todos os negócios e históricos legíveis.
+    const readable = asDeals(fake.readableDeals());
+    const ids = new Set(readable.map((d) => d.id));
+    const history = asHistory(fake.history.filter((h) => ids.has(Number(h.OWNER_ID))));
+    const at = Date.parse(filters.from);
+    const expected = snapshotStats(readable, history, filters, DEFAULT_SETTINGS, at);
+    expect(c.active).toEqual({ previous: expected.active });
+    expect(c.stalled).toEqual({ previous: expected.stalled });
+    expect(expected.active).toBeGreaterThan(0);
+    // Fluxo: as duas janelas contadas do mesmo jeito sobre o histórico.
+    const all = asHistory(fake.history);
+    const previous = flowStats(
+      all,
+      Date.parse(c.from),
+      Date.parse(c.to),
+      filters,
+      DEFAULT_SETTINGS,
+    );
+    expect(c.movements?.previous).toBe(previous.count);
+    expect(c.movements?.current).toBe(
+      flowStats(all, at, NOW, filters, DEFAULT_SETTINGS).count,
+    );
+    // A aba Etapas não pede comparação nem lê a janela anterior.
+    const stages = await service.getDashboard(
+      { ...filters, stageStatus: "open" },
+      DEFAULT_SETTINGS,
+    );
+    expect(stages.comparison).toBeUndefined();
   });
   it("atualizar de novo reaproveita o histórico dos ativos e relê quem mudou", async () => {
     const fake = createFakeBitrix({ now: NOW, deals: 400 });

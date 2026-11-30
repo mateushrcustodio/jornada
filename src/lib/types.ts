@@ -134,12 +134,35 @@ export interface Retention {
   // duração é sempre zero e só as contagens fazem sentido.
   final: boolean;
 }
+// Comparação dos indicadores da Visão geral (ver lib/comparison.ts). Fluxo
+// (movimentações, tempo médio) contra o período anterior do mesmo tamanho;
+// fotografia (em andamento, parados) contra o início do período. Cada parte
+// some e traz o motivo em `*Unavailable` quando não dá para comparar com
+// segurança.
+export interface DashboardComparison {
+  // Janela anterior usada no fluxo.
+  from: string;
+  to: string;
+  label: string;
+  snapshotLabel: string;
+  // Contagem e média dos dois períodos pelo mesmo cálculo (só o histórico de
+  // cada janela); servem para a variação, não substituem o número do card.
+  movements?: { current: number; previous: number };
+  average?: { current: number; previous: number };
+  // Quantos havia no início do período; o atual é o do próprio card.
+  active?: { previous: number };
+  stalled?: { previous: number };
+  flowUnavailable?: string;
+  snapshotUnavailable?: string;
+}
 export interface DashboardData extends Catalog {
   movements: Movement[];
   stalled: StalledDeal[];
   retention: Retention[];
   activeCount: number;
   average: number;
+  // Só na Visão geral (sem `stageStatus`).
+  comparison?: DashboardComparison;
   queriedAt: string;
   demo: boolean;
   warning?: string;

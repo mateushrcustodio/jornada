@@ -6,6 +6,7 @@ import {
   ArrowUpDown,
   ArrowUpRight,
   CalendarDays,
+  Minus,
   CircleDollarSign,
   Clock3,
   GripVertical,
@@ -743,32 +744,155 @@ function TrackedDeals({ data }: { data: DashboardData }) {
   );
 }
 
+// Variação de um indicador contra a referência, já com o tom: "good" quando
+// o número foi para o lado bom (mais movimentações, menos parados, menos
+// tempo), "bad" para o lado ruim e "neutral" quando subir ou cair não é bom nem
+// ruim por si (negócios em andamento) ou quando não mudou.
+type Tone = "good" | "bad" | "neutral";
+interface Change {
+  text: string;
+  tone: Tone;
+  direction: "up" | "down" | "flat";
+}
+const signed = (n: number, suffix = "") =>
+  `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toLocaleString("pt-BR")}${suffix}`;
+function percentChange(
+  current: number,
+  previous: number,
+  better: "up" | "down" | "none",
+  absolute = false,
+): Change {
+  if (!previous)
+    return current
+      ? { text: "sem base anterior", tone: "neutral", direction: "flat" }
+      : { text: "estável", tone: "neutral", direction: "flat" };
+  const pct = Math.round(((current - previous) / previous) * 100);
+  const diff = current - previous;
+  if (pct === 0 && (!absolute || diff === 0))
+    return {
+      text: absolute && diff ? signed(diff) : "estável",
+      tone: "neutral",
+      direction: "flat",
+    };
+  const direction = diff > 0 ? "up" : "down";
+  const tone: Tone =
+    better === "none" ? "neutral" : better === direction ? "good" : "bad";
+  const text = absolute
+    ? `${signed(diff)} (${signed(pct, "%")})`
+    : signed(pct, "%");
+  return { text, tone, direction };
+}
+function Compare({
+  change,
+  label,
+  title,
+}: {
+  change?: Change;
+  label: string;
+  title?: string;
+}) {
+  if (!change)
+    return (
+      <span className="stat-compare stat-compare-none" title={title}>
+        {label}
+      </span>
+    );
+  const Icon =
+    change.direction === "up"
+      ? ArrowUp
+      : change.direction === "down"
+        ? ArrowDown
+        : Minus;
+  return (
+    <span
+      className={`stat-compare stat-compare-${change.tone}`}
+      title={title}
+      data-tone={change.tone}
+    >
+      <span className="stat-delta">
+        <Icon size={13} strokeWidth={2.4} aria-hidden="true" />
+        {change.text}
+      </span>
+      <span className="stat-compare-label">{label}</span>
+    </span>
+  );
+}
 function Metrics({ data }: { data: DashboardData }) {
   const { settings } = useApp();
+  const c = data.comparison;
+  const count = (n: number) => n.toLocaleString("pt-BR");
+  const previousRange = c ? `${dateTime(c.from)} a ${dateTime(c.to)}` : "";
+  const flowMissing = c?.flowUnavailable
+    ? { label: "sem comparação", title: c.flowUnavailable }
+    : undefined;
+  const snapshotMissing = c?.snapshotUnavailable
+    ? { label: "sem comparação", title: c.snapshotUnavailable }
+    : undefined;
+  const stalledShare = data.activeCount
+    ? Math.round((data.stalled.length / data.activeCount) * 100)
+    : undefined;
   const metrics = [
     {
       key: "movements" as const,
       label: "Movimentações",
-      value: data.movements.length.toLocaleString("pt-BR"),
+      value: count(data.movements.length),
       detail: "registradas no período",
       icon: Route,
       color: "blue",
+      compare: c?.movements
+        ? {
+            change: percentChange(
+              c.movements.current,
+              c.movements.previous,
+              "up",
+            ),
+            label: c.label,
+            title: `Período anterior (${previousRange}): ${count(c.movements.previous)} movimentações. Os dois períodos são contados do mesmo jeito.`,
+          }
+        : flowMissing,
     },
     {
       key: "active" as const,
       label: "Negócios em andamento",
-      value: data.activeCount.toLocaleString("pt-BR"),
+      value: count(data.activeCount),
       detail: "ativos nos filtros",
       icon: Layers3,
       color: "mint",
+      compare: c?.active
+        ? {
+            change: percentChange(
+              data.activeCount,
+              c.active.previous,
+              "none",
+              true,
+            ),
+            label: c.snapshotLabel,
+            title: `No início do período havia ${count(c.active.previous)} negócios em andamento.`,
+          }
+        : snapshotMissing,
     },
     {
       key: "stalled" as const,
       label: "Parados",
-      value: data.stalled.length.toLocaleString("pt-BR"),
-      detail: `há ${settings.stalledHours}h ou mais na etapa`,
+      value: count(data.stalled.length),
+      detail:
+        stalledShare !== undefined
+          ? `${stalledShare}% dos ativos · ${settings.stalledHours}h+ na etapa`
+          : `há ${settings.stalledHours}h ou mais na etapa`,
       icon: Pause,
       color: "coral",
+      compare: c?.stalled
+        ? {
+            change: percentChange(
+              data.stalled.length,
+              c.stalled.previous,
+              "down",
+              true,
+            ),
+            label: c.snapshotLabel,
+            title: `No início do período havia ${count(c.stalled.previous)} negócios parados há ${settings.stalledHours}h ou mais.`,
+          }
+        : snapshotMissing,
     },
     {
       key: "average" as const,
@@ -779,24 +903,43 @@ function Metrics({ data }: { data: DashboardData }) {
         : "sem passagens no período",
       icon: Timer,
       color: "violet",
+      compare: c?.average
+        ? {
+            change: percentChange(
+              c.average.current,
+              c.average.previous,
+              "down",
+            ),
+            label: c.label,
+            title: `Período anterior (${previousRange}): ${duration(c.average.previous)} por passagem. Pelo mesmo cálculo, este período tem ${duration(c.average.current)}.`,
+          }
+        : c?.movements
+          ? {
+              label: "sem passagens para comparar",
+              title: "Um dos períodos não tem passagens por etapa.",
+            }
+          : flowMissing,
     },
   ];
   const visible = metrics.filter((metric) => settings.indicators[metric.key]);
   if (!visible.length) return null;
   return (
     <section className="stat-grid" aria-label="Indicadores da jornada">
-      {visible.map(({ key, label, value, detail, icon: Icon, color }) => (
-        <article className={`stat-card stat-${color}`} key={key}>
-          <div className="stat-top">
-            <span>{label}</span>
-            <span className="stat-icon" aria-hidden="true">
-              <Icon size={18} />
-            </span>
-          </div>
-          <strong className="stat-value">{value}</strong>
-          <span className="stat-detail">{detail}</span>
-        </article>
-      ))}
+      {visible.map(
+        ({ key, label, value, detail, icon: Icon, color, compare }) => (
+          <article className={`stat-card stat-${color}`} key={key}>
+            <div className="stat-top">
+              <span>{label}</span>
+              <span className="stat-icon" aria-hidden="true">
+                <Icon size={18} />
+              </span>
+            </div>
+            <strong className="stat-value">{value}</strong>
+            <span className="stat-detail">{detail}</span>
+            {compare && <Compare {...compare} />}
+          </article>
+        ),
+      )}
     </section>
   );
 }
