@@ -100,7 +100,8 @@ describe("fluxo da janela", () => {
       { from: iso(NOW - 6 * H), to: iso(NOW), pipeline: 3 },
       settings,
     );
-    expect(stats).toEqual({ count: 1, average: H });
+    expect(stats).toMatchObject({ count: 1, average: H });
+    expect([...stats.stages.keys()]).toEqual(["3:C3:NEW"]);
   });
 });
 
@@ -156,6 +157,10 @@ describe("comparação completa", () => {
     expect(result.movements).toEqual({ current: 2, previous: 1 });
     expect(result.average?.previous).toBe(3 * DAY);
     expect(result.active).toEqual({ previous: 1 });
+    // Por etapa: NEW teve passagens nos dois períodos; PREPARATION só agora.
+    expect(result.stages).toEqual({
+      "0:NEW": { current: DAY, previous: 3 * DAY },
+    });
     expect(result.flowUnavailable).toBeUndefined();
     expect(result.snapshotUnavailable).toBeUndefined();
   });

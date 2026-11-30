@@ -149,6 +149,9 @@ export interface DashboardComparison {
   // cada janela); servem para a variação, não substituem o número do card.
   movements?: { current: number; previous: number };
   average?: { current: number; previous: number };
+  // Tempo médio por etapa (chave `categoria:etapa`), mesmo cálculo do fluxo;
+  // só as etapas com passagens nos dois períodos.
+  stages?: Record<string, { current: number; previous: number }>;
   // Quantos havia no início do período; o atual é o do próprio card.
   active?: { previous: number };
   stalled?: { previous: number };

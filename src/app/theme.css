@@ -592,8 +592,21 @@
   font-style: italic;
 }
 
-.stat-compare[title] {
-  cursor: help;
+/* A variação na lista "Tempo médio por etapa": embaixo do tempo, à direita. */
+.retention-value .stat-compare {
+  justify-content: flex-end;
+  margin-top: 4px;
+  font-weight: 400;
+}
+
+.hover-tip-anchor {
+  border-radius: 6px;
+  cursor: default;
+}
+
+.hover-tip-anchor:focus-visible {
+  outline: 2px solid var(--blue, #2f6fed);
+  outline-offset: 2px;
 }
 
 .jornada-shell .panel {

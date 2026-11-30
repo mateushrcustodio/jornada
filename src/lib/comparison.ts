@@ -14,6 +14,7 @@ import {
   isClosed,
   matchesDealFilters,
   stageFilters,
+  stageKey,
 } from "./calculations";
 import type {
   DashboardComparison,
@@ -69,6 +70,13 @@ const time = (entry: HistoryEntry) => Date.parse(entry.CREATED_TIME);
 const byTime = (a: HistoryEntry, b: HistoryEntry) =>
   time(a) - time(b) || a.ID - b.ID;
 
+export interface FlowStats {
+  count: number;
+  average: number;
+  // Tempo médio por etapa (chave `categoria:etapa`, a mesma de `stageKey`).
+  stages: Map<string, { count: number; average: number }>;
+}
+
 // Movimentações e tempo médio por passagem numa janela, só com as linhas do
 // histórico dessa janela. A passagem termina na movimentação seguinte do mesmo
 // negócio; se ela não está na janela, a passagem ainda estava em andamento no
@@ -79,7 +87,7 @@ export function flowStats(
   end: number,
   filters: Filters,
   settings: Settings,
-): { count: number; average: number } {
+): FlowStats {
   const { enabledStage } = stageFilters(filters, settings);
   const byOwner = new Map<number, HistoryEntry[]>();
   const seen = new Set<number>();
@@ -94,6 +102,7 @@ export function flowStats(
   }
   let count = 0;
   let total = 0;
+  const perStage = new Map<string, { count: number; total: number }>();
   for (const list of byOwner.values()) {
     list.sort(byTime);
     list.forEach((entry, i) => {
@@ -104,11 +113,23 @@ export function flowStats(
         : ["S", "F"].includes(entry.STAGE_SEMANTIC_ID)
           ? time(entry)
           : end;
+      const spent = Math.max(0, finish - time(entry));
       count += 1;
-      total += Math.max(0, finish - time(entry));
+      total += spent;
+      const key = stageKey(entry.CATEGORY_ID, entry.STAGE_ID);
+      const stage = perStage.get(key) ?? { count: 0, total: 0 };
+      stage.count += 1;
+      stage.total += spent;
+      perStage.set(key, stage);
     });
   }
-  return { count, average: count ? total / count : 0 };
+  const stages = new Map(
+    [...perStage].map(([key, s]) => [
+      key,
+      { count: s.count, average: s.total / s.count },
+    ]),
+  );
+  return { count, average: count ? total / count : 0, stages };
 }
 
 // Negócios em andamento e parados num instante passado (`at`), com a mesma
@@ -203,6 +224,14 @@ export function buildComparison(input: ComparisonInput): DashboardComparison {
         current: current.average,
         previous: previous.average,
       };
+    // Por etapa: só as que tiveram passagens nos dois períodos.
+    const stages: Record<string, { current: number; previous: number }> = {};
+    for (const [key, now] of current.stages) {
+      const before = previous.stages.get(key);
+      if (before)
+        stages[key] = { current: now.average, previous: before.average };
+    }
+    result.stages = stages;
   }
   if (filters.stage)
     result.snapshotUnavailable = "Sem comparação com filtro de etapa.";

@@ -22,7 +22,9 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import type {
+  DashboardComparison,
   DashboardData,
   Catalog,
   Deal,
@@ -54,6 +56,7 @@ import {
   periodRange,
 } from "@/lib/format";
 import { useColumnDrag } from "./column-drag";
+import { HoverTip, TipBody } from "./hover-tip";
 import { useColumnOrder } from "./column-order";
 import { useApp } from "./provider";
 import { StageOrderToggle, useStageOrder } from "./stage-order";
@@ -596,7 +599,10 @@ export function Dashboard({ view }: { view: View }) {
             <>
               <div className="overview-insights">
                 <Metrics data={data} />
-                <RetentionChart rows={data.retention} />
+                <RetentionChart
+                  rows={data.retention}
+                  comparison={data.comparison}
+                />
               </div>
               <div className="overview-activity">
                 <Movements
@@ -785,17 +791,20 @@ function percentChange(
 function Compare({
   change,
   label,
-  title,
+  tip,
+  compact = false,
 }: {
   change?: Change;
   label: string;
-  title?: string;
+  tip: ReactNode;
+  // Só a variação (o rótulo vai para a dica): linhas da lista de etapas.
+  compact?: boolean;
 }) {
   if (!change)
     return (
-      <span className="stat-compare stat-compare-none" title={title}>
+      <HoverTip className="stat-compare stat-compare-none" content={tip}>
         {label}
-      </span>
+      </HoverTip>
     );
   const Icon =
     change.direction === "up"
@@ -804,30 +813,50 @@ function Compare({
         ? ArrowDown
         : Minus;
   return (
-    <span
+    <HoverTip
       className={`stat-compare stat-compare-${change.tone}`}
-      title={title}
       data-tone={change.tone}
+      content={tip}
     >
       <span className="stat-delta">
         <Icon size={13} strokeWidth={2.4} aria-hidden="true" />
         {change.text}
       </span>
-      <span className="stat-compare-label">{label}</span>
-    </span>
+      {compact ? (
+        <span className="sr-only">{label}</span>
+      ) : (
+        <span className="stat-compare-label">{label}</span>
+      )}
+    </HoverTip>
   );
 }
+const count = (n: number) => n.toLocaleString("pt-BR");
+// Datas curtas da janela anterior ("16/11 a 23/11"); com hora quando a janela
+// tem menos de 2 dias ("29/11 00:00 a 29/11 17:51").
+const range = (c: DashboardComparison) => {
+  const withTime = Date.parse(c.to) - Date.parse(c.from) < 2 * 86400000;
+  const format = new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
+    timeZone: "America/Sao_Paulo",
+  });
+  return `${format.format(new Date(c.from))} a ${format.format(new Date(c.to))}`;
+};
+const SAME_RULE =
+  "Os dois períodos são calculados do mesmo jeito, só com o histórico de cada um.";
 function Metrics({ data }: { data: DashboardData }) {
   const { settings } = useApp();
   const c = data.comparison;
-  const count = (n: number) => n.toLocaleString("pt-BR");
-  const previousRange = c ? `${dateTime(c.from)} a ${dateTime(c.to)}` : "";
-  const flowMissing = c?.flowUnavailable
-    ? { label: "sem comparação", title: c.flowUnavailable }
-    : undefined;
-  const snapshotMissing = c?.snapshotUnavailable
-    ? { label: "sem comparação", title: c.snapshotUnavailable }
-    : undefined;
+  const missing = (reason?: string) =>
+    reason
+      ? {
+          label: "sem comparação",
+          tip: <TipBody title="Sem comparação" note={reason} />,
+        }
+      : undefined;
+  const flowMissing = missing(c?.flowUnavailable);
+  const snapshotMissing = missing(c?.snapshotUnavailable);
   const stalledShare = data.activeCount
     ? Math.round((data.stalled.length / data.activeCount) * 100)
     : undefined;
@@ -847,7 +876,16 @@ function Metrics({ data }: { data: DashboardData }) {
               "up",
             ),
             label: c.label,
-            title: `Período anterior (${previousRange}): ${count(c.movements.previous)} movimentações. Os dois períodos são contados do mesmo jeito.`,
+            tip: (
+              <TipBody
+                title={`Período anterior: ${range(c)}`}
+                rows={[
+                  ["Movimentações antes", count(c.movements.previous)],
+                  ["Movimentações agora", count(c.movements.current)],
+                ]}
+                note={SAME_RULE}
+              />
+            ),
           }
         : flowMissing,
     },
@@ -867,7 +905,16 @@ function Metrics({ data }: { data: DashboardData }) {
               true,
             ),
             label: c.snapshotLabel,
-            title: `No início do período havia ${count(c.active.previous)} negócios em andamento.`,
+            tip: (
+              <TipBody
+                title="Início do período"
+                rows={[
+                  ["Em andamento no início", count(c.active.previous)],
+                  ["Em andamento agora", count(data.activeCount)],
+                ]}
+                note="Subir ou cair não é bom nem ruim por si: depende de quantos negócios entraram e quantos foram concluídos."
+              />
+            ),
           }
         : snapshotMissing,
     },
@@ -890,7 +937,16 @@ function Metrics({ data }: { data: DashboardData }) {
               true,
             ),
             label: c.snapshotLabel,
-            title: `No início do período havia ${count(c.stalled.previous)} negócios parados há ${settings.stalledHours}h ou mais.`,
+            tip: (
+              <TipBody
+                title="Início do período"
+                rows={[
+                  ["Parados no início", count(c.stalled.previous)],
+                  ["Parados agora", count(data.stalled.length)],
+                ]}
+                note={`Parado = ${settings.stalledHours}h ou mais na mesma etapa.`}
+              />
+            ),
           }
         : snapshotMissing,
     },
@@ -911,12 +967,26 @@ function Metrics({ data }: { data: DashboardData }) {
               "down",
             ),
             label: c.label,
-            title: `Período anterior (${previousRange}): ${duration(c.average.previous)} por passagem. Pelo mesmo cálculo, este período tem ${duration(c.average.current)}.`,
+            tip: (
+              <TipBody
+                title={`Período anterior: ${range(c)}`}
+                rows={[
+                  ["Média antes", duration(c.average.previous)],
+                  ["Média agora", duration(c.average.current)],
+                ]}
+                note={SAME_RULE}
+              />
+            ),
           }
         : c?.movements
           ? {
               label: "sem passagens para comparar",
-              title: "Um dos períodos não tem passagens por etapa.",
+              tip: (
+                <TipBody
+                  title="Sem comparação"
+                  note="Um dos períodos não tem passagens por etapa."
+                />
+              ),
             }
           : flowMissing,
     },
@@ -1009,8 +1079,11 @@ function RetentionChart({
   pipelines = [],
   insights,
   full = false,
+  comparison,
 }: {
   rows: Retention[];
+  // Só na Visão geral: variação do tempo médio de cada etapa.
+  comparison?: DashboardComparison;
   pipelines?: Pipeline[];
   // Análise por etapa (aba Etapas): traz as estatísticas das etapas finais.
   insights?: StageInsights;
@@ -1055,9 +1128,12 @@ function RetentionChart({
       ) : (
         <div className="retention-bars">
           {visible.map((r) => {
-            const final = r.final
-              ? finals.get(`${r.stage.categoryId}:${r.stage.id}`)
-              : undefined;
+            const key = `${r.stage.categoryId}:${r.stage.id}`;
+            const final = r.final ? finals.get(key) : undefined;
+            const before =
+              comparison && !r.final && r.visits
+                ? comparison.stages?.[key]
+                : undefined;
             return (
               <div
                 className="retention-row"
@@ -1082,6 +1158,28 @@ function RetentionChart({
                       <small className="retention-value-note">
                         ciclo médio
                       </small>
+                    )}
+                    {before && comparison && (
+                      <Compare
+                        compact
+                        change={percentChange(
+                          before.current,
+                          before.previous,
+                          "down",
+                        )}
+                        label={comparison.label}
+                        tip={
+                          <TipBody
+                            title={`${r.stage.name}`}
+                            rows={[
+                              ["Período anterior", range(comparison)],
+                              ["Média antes", duration(before.previous)],
+                              ["Média agora", duration(before.current)],
+                            ]}
+                            note={SAME_RULE}
+                          />
+                        }
+                      />
                     )}
                   </strong>
                 </div>

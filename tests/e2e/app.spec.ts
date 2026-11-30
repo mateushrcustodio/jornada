@@ -1265,7 +1265,10 @@ test("Etapas: funil de conversão mostra o destino de cada entrada e explica o f
   ).toHaveAttribute("aria-pressed", "true");
 });
 
-test("Visão geral compara cada indicador com uma referência", async ({ page }) => {
+test("Visão geral compara cada indicador com uma referência", async ({
+  page,
+  isMobile,
+}) => {
   await page.goto("/dashboard");
   const cards = page.locator(".stat-grid .stat-card");
   await expect(cards.first().locator(".stat-compare")).toBeVisible();
@@ -1280,11 +1283,23 @@ test("Visão geral compara cada indicador com uma referência", async ({ page })
   await expect(page.locator(".stat-coral .stat-detail")).toContainText(
     "% dos ativos",
   );
-  // Cada variação tem um tom (bom, ruim ou neutro) e explica a referência.
-  for (const compare of await page.locator(".stat-grid .stat-compare").all()) {
+  // Cada variação tem um tom (bom, ruim ou neutro).
+  for (const compare of await page.locator(".stat-grid .stat-compare").all())
     await expect(compare).toHaveAttribute("data-tone", /good|bad|neutral/);
-    await expect(compare).toHaveAttribute("title", /.+/);
-  }
+  // A dica abre ao passar o mouse (ou ao focar/tocar) e mostra a referência.
+  const tip = page.getByRole("tooltip");
+  const movement = page.locator(".stat-blue .stat-compare");
+  if (isMobile) await movement.tap();
+  else await movement.hover();
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText("Movimentações antes");
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+  // A lista "Tempo médio por etapa" também compara cada etapa.
+  const stageCompare = page.locator(".retention-panel .stat-compare").first();
+  await expect(stageCompare).toBeVisible();
+  await stageCompare.focus();
+  await expect(tip).toContainText("Média antes");
 });
 
 test("comparação some com filtro de etapa e diz o motivo", async ({ page }) => {
